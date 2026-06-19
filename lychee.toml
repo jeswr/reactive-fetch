@@ -2,18 +2,32 @@
 # https://lychee.cli.rs/configuration/ for the full schema.
 # Used by .github/workflows/link-check.yml on push, PR, and a nightly cron.
 
-# Match common "I'm a bot, go away" responses as OK. 429 (rate-limited)
-# is treated as healthy to avoid flaking the check on popular hosts
-# that throttle GitHub Actions runners.
-accept = [200, 206, 300, 301, 302, 303, 304, 307, 308, 403, 429]
+# Accept the full 2xx success range plus the redirect codes that resolve to a
+# 2xx (301/302/303/307/308) — a redirect chain that lands on OK is healthy, not
+# a broken link (e.g. inrupt.com -> www.inrupt.com, docs.npmjs.com/...
+# -> trailing-slash). 300 is included for completeness. 403/429 ("I'm a bot,
+# go away" / rate-limited) are treated as OK to avoid flaking the check on
+# popular hosts that throttle GitHub Actions runners.
+accept = [200, 201, 202, 203, 204, 206, 300, 301, 302, 303, 304, 307, 308, 403, 429]
 
 # Cache positive results for a day — trims runtime on push/PR to seconds.
 cache = true
 max_cache_age = "1d"
 
-# Retry transient failures before giving up.
-retry_wait_time = 2
+# Be patient with slow hosts before declaring a link dead. solidproject.org in
+# particular is intermittently slow from GitHub-Actions runners and timed out
+# under lychee's 20s default (issues #20/#21/#30/#32/#34 were ALL transient
+# timeouts + benign redirects, no genuinely-broken link). A generous timeout +
+# spaced retries rides out the transient stalls; genuine 404s/dead hosts still
+# fail (they are not in `accept`, and a real timeout survives all retries).
+timeout = 30
+retry_wait_time = 4
 max_retries = 3
+
+# Throttle concurrency so a slow host isn't hit by a burst of parallel requests
+# from the runner (which makes transient timeouts more likely). Modest, not 1 —
+# the overall run still finishes quickly thanks to the cache above.
+max_concurrency = 8
 
 # Patterns we know will 404 by design or aren't worth checking.
 exclude = [
